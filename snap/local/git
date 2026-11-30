@@ -1,0 +1,7 @@
+#!/bin/sh
+
+if snapctl is-connected git-config; then
+    export HOME="$SNAP_REAL_HOME"
+fi
+
+exec "$SNAP/usr/bin/git" "$@"

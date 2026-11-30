@@ -5,6 +5,41 @@ Merge a Launchpad Git merge proposal with the same commit-message convention as
 
 ## Install
 
+### Snap
+
+```sh
+sudo snap install git-lp-merge
+```
+
+The snap provides `git-lp-merge` and can be invoked through Git as
+`git lp-merge`. Checkouts must be inside a non-hidden directory in your home
+directory, for example `~/Code/project`; their `.git` directories are accessible.
+Checkouts outside your home directory or under top-level hidden directories
+are not accessible to the strictly confined snap.
+
+To use your normal Git identity and settings, grant read-only access to
+`~/.gitconfig` and `~/.config/git`:
+
+```sh
+sudo snap connect git-lp-merge:git-config
+```
+
+Without this connection, configure `user.name` and `user.email` locally in
+each checkout with `git config --local`. Included configuration files must
+also be in locations accessible to the snap. Hooks, signing programs and
+editors must be available within the snap's confinement.
+
+Network access is enabled for Launchpad and Git. To use lpcli credentials
+stored in the system keyring, also connect:
+
+```sh
+sudo snap connect git-lp-merge:password-manager-service
+```
+
+Otherwise use `--public` for public Launchpad data.
+
+### Cargo
+
 Install Rust with rustup, then run:
 
 ```sh
