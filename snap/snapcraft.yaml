@@ -1,0 +1,48 @@
+name: git-lp-merge
+base: core26
+version: '0.1.0'
+title: git-lp-merge
+summary: Merge Launchpad merge proposals
+description: |
+  Merge a Launchpad Git merge proposal using the same commit-message convention
+  as lpshipit.
+grade: stable
+confinement: strict
+
+plugs:
+  git-config:
+    interface: personal-files
+    read:
+      - $HOME/.gitconfig
+      - $HOME/.config/git
+
+apps:
+  git-lp-merge:
+    command: bin/git-lp-merge
+    environment:
+      PATH: $SNAP/bin:$SNAP/usr/bin:$PATH
+    plugs:
+      - git-config
+      - home
+      - network
+      - password-manager-service
+      - removable-media
+
+parts:
+  git-wrapper:
+    plugin: dump
+    source: snap/local
+    organize:
+      git: bin/git
+
+  git-lp-merge:
+    plugin: rust
+    source: .
+    build-packages:
+      - git
+      - pkg-config
+      - libssl-dev
+    stage-packages:
+      - ca-certificates
+      - git
+      - openssh-client

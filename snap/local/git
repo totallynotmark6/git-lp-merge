@@ -1,0 +1,12 @@
+#!/bin/sh
+
+if snapctl is-connected git-config; then
+    export HOME="$SNAP_REAL_HOME"
+    export XDG_CONFIG_HOME="$SNAP_REAL_HOME/.config"
+fi
+
+export GIT_EXEC_PATH="$SNAP/usr/lib/git-core"
+export GIT_TEMPLATE_DIR="$SNAP/usr/share/git-core/templates"
+export GIT_TEXTDOMAINDIR="$SNAP/usr/share/locale"
+
+exec "$SNAP/usr/bin/git" "$@"
