@@ -1,7 +1,7 @@
 use std::process::{Command, ExitCode};
 
 use anyhow::{Context, Result, bail, ensure};
-use clap::Parser;
+use clap::{Parser, Subcommand};
 use lpcli::{
     auth,
     client::{Collection, LaunchpadClient},
@@ -15,11 +15,17 @@ use url::Url;
 #[derive(Debug, Parser)]
 #[command(
     version,
-    about = "Merge a Launchpad proposal with an lpshipit-style message"
+    about = "Merge a Launchpad proposal with an lpshipit-style message",
+    subcommand_negates_reqs = true,
+    args_conflicts_with_subcommands = true
 )]
 struct Args {
+    #[command(subcommand)]
+    command: Option<Subcommands>,
+
     /// Local or remote-tracking branch to merge.
-    source: String,
+    #[arg(required = true)]
+    source: Option<String>,
 
     /// Restrict proposals to this Launchpad target repository or project.
     #[arg(long)]
@@ -48,6 +54,12 @@ struct Args {
     /// Open Git's editor to review the generated message.
     #[arg(long)]
     edit: bool,
+}
+
+#[derive(Debug, Subcommand)]
+enum Subcommands {
+    /// Authenticate with Launchpad using lpcli's credential store.
+    Auth,
 }
 
 #[derive(Debug, Deserialize)]
@@ -443,18 +455,18 @@ async fn discover_proposals(
 }
 
 async fn run(args: Args) -> Result<i32> {
-    ensure!(
-        !args.source.starts_with('-'),
-        "source cannot start with '-'"
-    );
+    if let Some(Subcommands::Auth) = args.command {
+        auth::login()
+            .await
+            .context("authenticating with Launchpad")?;
+        eprintln!("Successfully authenticated with Launchpad.");
+        return Ok(0);
+    }
+    let source_arg = args.source.as_deref().context("missing source branch")?;
+    ensure!(!source_arg.starts_with('-'), "source cannot start with '-'");
     let target = git_output(&["symbolic-ref", "--quiet", "--short", "HEAD"])
         .context("check out the target branch first")?;
-    let source_ref = git_output(&[
-        "rev-parse",
-        "--symbolic-full-name",
-        "--verify",
-        &args.source,
-    ])?;
+    let source_ref = git_output(&["rev-parse", "--symbolic-full-name", "--verify", source_arg])?;
     let source = args
         .source_branch
         .as_deref()
@@ -576,6 +588,27 @@ async fn main() -> ExitCode {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn parses_auth_and_merge_invocations() {
+        assert!(matches!(
+            Args::try_parse_from(["git-lp-merge", "auth"])
+                .unwrap()
+                .command,
+            Some(Subcommands::Auth)
+        ));
+        let args = Args::try_parse_from(["git-lp-merge", "feature", "--public"]).unwrap();
+        assert_eq!(args.source.as_deref(), Some("feature"));
+        assert!(args.public);
+        assert!(Args::try_parse_from(["git-lp-merge"]).is_err());
+        assert_eq!(
+            Args::try_parse_from(["git-lp-merge", "refs/heads/auth"])
+                .unwrap()
+                .source
+                .as_deref(),
+            Some("refs/heads/auth")
+        );
+    }
 
     fn candidate(id: u64, source: &str, target_repo: &str) -> Candidate {
         let raw = json!({

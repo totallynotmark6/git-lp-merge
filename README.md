@@ -58,8 +58,13 @@ with current, non-pending **Approve** votes. The body is the proposal's commit
 message, falling back to its description. A missing approval is not treated as
 an error, matching lpshipit's behavior.
 
-By default, the tool uses credentials stored by `lpcli login`, or public data
-if no credentials are available. Private proposals may be omitted in public
-mode. Use `--public` to skip loading credentials explicitly. See
+Run `git lp-merge auth` to authenticate with Launchpad without installing
+lpcli. This uses the same credential store as `lpcli login` and replaces any
+credentials already stored there.
+
+By default, the tool uses those credentials, or public data if none are
+available. Private proposals may be omitted in public mode. Use `--public` to
+skip loading credentials explicitly. A branch named `auth` can be merged
+using its full ref, such as `refs/heads/auth`. See
 `git lp-merge -h` for all options. Git intercepts `git lp-merge --help` to
 look for a manual page; use `git-lp-merge --help` for the binary's help.
