@@ -1,5 +1,11 @@
 # git-lp-merge
 
+![GitHub License](https://img.shields.io/github/license/totallynotmark6/git-lp-merge)
+![GitHub Release](https://img.shields.io/github/v/release/totallynotmark6/git-lp-merge)
+![Snap Support](https://img.shields.io/badge/snaps-soon-orange?logo=snapcraft)
+
+
+
 Merge a Launchpad Git merge proposal with the same commit-message convention as
 `lpshipit`, using [lpcli as a Rust library](https://github.com/canonical/lpcli#using-lpcli-as-a-rust-library).
 
