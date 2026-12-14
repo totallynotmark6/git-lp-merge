@@ -34,7 +34,8 @@ git lp-merge contributor/feature-branch --message-only
 For a remote-tracking source, proposals are read from that remote's source
 branch. For a local branch, its upstream remote is used if configured;
 otherwise all Launchpad remotes are checked for the source branch.
-No remotes are added, no branches are switched, and nothing is fetched.
+No remotes are added or branches switched. Nothing is fetched unless
+`--update-base` is specified.
 
 Use `--remote upstream` to restrict the target repository to a particular
 remote, or `--repo '~team/project/+git/repo'` to specify it explicitly (including
@@ -52,6 +53,12 @@ Use `--message-only` to print the message without merging or `--edit` to review
 it in Git's editor. The actual merge uses `git merge --no-ff`; if it conflicts,
 resolve the conflicts and run `git merge --continue` as usual. This command
 does not push changes.
+
+Use `--update-base` to fetch the checked-out target branch's configured
+upstream and fast-forward the target before merging. It fails if no upstream
+is configured or the update cannot be fast-forwarded. The base update remains
+in place if the subsequent proposal merge fails. This option cannot be used
+with `--message-only`.
 
 The author is the proposal registrant; reviewers are sorted Launchpad usernames
 with current, non-pending **Approve** votes. The body is the proposal's commit

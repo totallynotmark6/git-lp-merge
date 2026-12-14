@@ -51,6 +51,10 @@ struct Args {
     #[arg(long)]
     message_only: bool,
 
+    /// Fetch the target branch's upstream and fast-forward before merging.
+    #[arg(long, conflicts_with = "message_only")]
+    update_base: bool,
+
     /// Open Git's editor to review the generated message.
     #[arg(long)]
     edit: bool,
@@ -81,10 +85,15 @@ struct Candidate {
 }
 
 fn git_output(args: &[&str]) -> Result<String> {
-    let output = Command::new("git")
-        .args(args)
-        .output()
-        .context("running git")?;
+    git_output_at(args, None)
+}
+
+fn git_output_at(args: &[&str], directory: Option<&std::path::Path>) -> Result<String> {
+    let mut command = Command::new("git");
+    if let Some(directory) = directory {
+        command.current_dir(directory);
+    }
+    let output = command.args(args).output().context("running git")?;
     ensure!(
         output.status.success(),
         "git {} failed: {}",
@@ -92,6 +101,53 @@ fn git_output(args: &[&str]) -> Result<String> {
         String::from_utf8_lossy(&output.stderr).trim()
     );
     Ok(String::from_utf8(output.stdout)?.trim().to_owned())
+}
+
+fn update_base(
+    target: &str,
+    target_commit: &str,
+    source_ref: &str,
+    source_commit: &str,
+    directory: Option<&std::path::Path>,
+) -> Result<()> {
+    let target_ref = format!("refs/heads/{target}");
+    let upstream = |format| git_output_at(&["for-each-ref", format, &target_ref], directory);
+    let remote = upstream("--format=%(upstream:remotename)")?;
+    let remote_ref = upstream("--format=%(upstream:remoteref)")?;
+    ensure!(
+        !remote.is_empty() && !remote_ref.is_empty(),
+        "target branch {target} has no configured upstream"
+    );
+    git_output_at(
+        &[
+            "fetch",
+            "--no-tags",
+            "--no-recurse-submodules",
+            "--",
+            &remote,
+            &remote_ref,
+        ],
+        directory,
+    )
+    .context("fetching target branch upstream")?;
+    let upstream_commit =
+        git_output_at(&["rev-parse", "--verify", "FETCH_HEAD^{commit}"], directory)?;
+    ensure!(
+        git_output_at(&["symbolic-ref", "--quiet", "--short", "HEAD"], directory)? == target
+            && git_output_at(&["rev-parse", "--verify", "HEAD^{commit}"], directory)?
+                == target_commit,
+        "target branch changed while fetching its upstream"
+    );
+    ensure!(
+        git_output_at(
+            &["rev-parse", "--verify", &format!("{source_ref}^{{commit}}")],
+            directory,
+        )? == source_commit,
+        "source branch changed while fetching the target upstream"
+    );
+    git_output_at(&["merge", "--ff-only", "--", &upstream_commit], directory)
+        .context("fast-forwarding target branch")?;
+    Ok(())
 }
 
 fn repository_path(input: &str) -> Result<String> {
@@ -569,6 +625,9 @@ async fn run(args: Args) -> Result<i32> {
             == source_commit,
         "source branch changed while looking up the proposal"
     );
+    if args.update_base {
+        update_base(&target, &target_commit, &source_ref, &source_commit, None)?;
+    }
     eprintln!("Merging proposal: {web}");
     merge(&source_ref, &message, args.edit, None)
 }
@@ -607,6 +666,10 @@ mod tests {
                 .source
                 .as_deref(),
             Some("refs/heads/auth")
+        );
+        assert!(
+            Args::try_parse_from(["git-lp-merge", "feature", "--update-base", "--message-only"])
+                .is_err()
         );
     }
 
@@ -818,5 +881,89 @@ mod tests {
                 .count(),
             3
         );
+    }
+
+    #[test]
+    fn updates_base_only_when_upstream_can_be_fast_forwarded() {
+        let dir = tempfile::tempdir().unwrap();
+        let origin = dir.path().join("origin.git");
+        let local = dir.path().join("local");
+        let other = dir.path().join("other");
+        std::fs::create_dir(&local).unwrap();
+        let git = |directory: &std::path::Path, args: &[&str]| {
+            git_output_at(args, Some(directory)).unwrap()
+        };
+        git(
+            dir.path(),
+            &["init", "--bare", "-q", origin.to_str().unwrap()],
+        );
+        git(&local, &["init", "-q", "-b", "main"]);
+        git(&local, &["config", "user.name", "Test"]);
+        git(&local, &["config", "user.email", "test@example.com"]);
+        git(&local, &["config", "commit.gpgsign", "false"]);
+        git(&local, &["config", "core.hooksPath", "/dev/null"]);
+        git(&local, &["commit", "-q", "--allow-empty", "-m", "base"]);
+        git(&local, &["branch", "feature"]);
+        let base = git(&local, &["rev-parse", "HEAD"]);
+        assert!(
+            update_base("main", &base, "refs/heads/feature", &base, Some(&local))
+                .unwrap_err()
+                .to_string()
+                .contains("no configured upstream")
+        );
+        git(
+            &local,
+            &["remote", "add", "origin", origin.to_str().unwrap()],
+        );
+        git(&local, &["push", "-q", "-u", "origin", "main"]);
+        git(
+            dir.path(),
+            &[
+                "clone",
+                "-q",
+                "-b",
+                "main",
+                origin.to_str().unwrap(),
+                other.to_str().unwrap(),
+            ],
+        );
+        git(&other, &["config", "user.name", "Test"]);
+        git(&other, &["config", "user.email", "test@example.com"]);
+        git(&other, &["config", "commit.gpgsign", "false"]);
+        git(&other, &["config", "core.hooksPath", "/dev/null"]);
+        git(&other, &["commit", "-q", "--allow-empty", "-m", "upstream"]);
+        git(&other, &["push", "-q"]);
+        let upstream = git(&other, &["rev-parse", "HEAD"]);
+        let err = update_base(
+            "main",
+            &base,
+            "refs/remotes/origin/main",
+            &base,
+            Some(&local),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("source branch changed"));
+        assert_eq!(git(&local, &["rev-parse", "HEAD"]), base);
+        update_base("main", &base, "refs/heads/feature", &base, Some(&local)).unwrap();
+        assert_eq!(git(&local, &["rev-parse", "HEAD"]), upstream);
+
+        git(&local, &["commit", "-q", "--allow-empty", "-m", "local"]);
+        let local_tip = git(&local, &["rev-parse", "HEAD"]);
+        git(
+            &other,
+            &["commit", "-q", "--allow-empty", "-m", "upstream again"],
+        );
+        git(&other, &["push", "-q"]);
+        assert!(
+            update_base(
+                "main",
+                &local_tip,
+                "refs/heads/feature",
+                &base,
+                Some(&local)
+            )
+            .is_err()
+        );
+        assert_eq!(git(&local, &["rev-parse", "HEAD"]), local_tip);
     }
 }
