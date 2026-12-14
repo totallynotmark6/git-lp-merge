@@ -81,3 +81,26 @@ skip loading credentials explicitly. A branch named `auth` can be merged
 using its full ref, such as `refs/heads/auth`. See
 `git lp-merge -h` for all options. Git intercepts `git lp-merge --help` to
 look for a manual page; use `git-lp-merge --help` for the binary's help.
+
+## Lazygit
+
+Lazygit's built-in merge menu cannot be extended with custom commands. To add
+a separate merge action, add the following to your Lazygit `config.yml` (merge
+it into any existing `customCommands` list):
+
+```yaml
+customCommands:
+  - key: 'L'
+    context: 'localBranches'
+    description: 'Merge Launchpad proposal'
+    command: 'git lp-merge {{printf "refs/heads/%s" .SelectedLocalBranch.Name | quote}}'
+    output: terminal
+    after:
+      checkForConflicts: true
+```
+
+Find the configuration directory with `lazygit --print-config-dir`. Check out
+the target branch, fetch the source if needed, select the local source branch
+in Lazygit, and press `L`. The action also appears in the `?` keybindings
+menu; the built-in `M` merge menu remains unchanged. Change `L` if it conflicts
+with another binding.
